@@ -16,7 +16,7 @@ from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
 BASE_URL = "https://ocpi.tupinrg.app"
-JANELA_MIN = 180         # busca sessões atualizadas nos últimos X minutos (folga para atrasos do GitHub)
+JANELA_MIN = 60          # busca sessões atualizadas nos últimos X minutos
 MAX_IDS = 300
 STATE_FILE = "state.json"
 PONTOS = {
@@ -57,8 +57,7 @@ def salvar_estado(ids):
 
 
 def enviar_email(s, dados):
-    em_andamento = s.get("status") == "ACTIVE"
-    titulo = "Recarga iniciada" if em_andamento else "Recarga realizada"
+    titulo = "Recarga iniciada"
     u = dados.get("user_data") or {}
     cupom = dados.get("coupon")
     ponto = PONTOS.get(str(s.get("location_id")), f"Estação {s.get('location_id')}")
@@ -85,10 +84,6 @@ def enviar_email(s, dados):
         ("Cupom", cupom_txt),
         ("Sessão", s.get("id")),
     ]
-    if not em_andamento:
-        valor = (s.get("total_cost") or {}).get("incl_vat")
-        linhas.insert(2, ("Energia", f"{s.get('kwh', 0)} kWh"))
-        linhas.insert(3, ("Valor", f"R$ {valor:.2f}".replace(".", ",") if isinstance(valor, (int, float)) else "—"))
     corpo = (
         f'<h2 style="font-family:Arial">⚡ {titulo}</h2>'
         '<table style="font-family:Arial;font-size:14px;border-collapse:collapse">'
@@ -119,7 +114,7 @@ def main():
 
     if os.environ.get("MODO") == "teste":
         enviar_email(
-            {"id": "TESTE", "location_id": "1128738895",
+            {"id": "TESTE", "status": "ACTIVE", "location_id": "1128738895",
              "start_date_time": datetime.now(timezone.utc).isoformat()},
             {"user_data": {"name": "Motorista Teste", "email": "teste@exemplo.com",
                            "phone": "+5547999999999",
@@ -136,12 +131,8 @@ def main():
         sys.exit(1)
     print(f"Conexão com a Tupi OK – {len(sessoes)} sessão(ões) na janela.")
 
-    # ACTIVE = carregando agora; COMPLETED com energia = recarga que terminou entre duas verificações
-    novas = [
-        s for s in sessoes
-        if str(s.get("id")) not in avisadas
-        and (s.get("status") == "ACTIVE" or (s.get("status") == "COMPLETED" and (s.get("kwh") or 0) > 0))
-    ]
+    # Só recargas em andamento (ACTIVE) que ainda não foram avisadas
+    novas = [s for s in sessoes if s.get("status") == "ACTIVE" and str(s.get("id")) not in avisadas]
     for s in novas:
         dados = {}
         try:
