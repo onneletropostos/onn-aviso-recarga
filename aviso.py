@@ -23,6 +23,11 @@ PONTOS = {
     "1128738895": "Ponto 01 – Vila Nova (Due FitClub)",
     # "STATION_ID": "Ponto 02 – Ponta Aguda (Mr Pet)",
 }
+# Nome curto do ponto usado só no assunto do e-mail
+PONTOS_ASSUNTO = {
+    "1128738895": "Due FitClub",
+    # "STATION_ID": "Mr Pet",
+}
 
 GMAIL_USER = os.environ.get("GMAIL_USER", "onn.suporte@gmail.com")
 EMAIL_DESTINO = os.environ.get("EMAIL_DESTINO") or GMAIL_USER
@@ -96,7 +101,8 @@ def enviar_email(s, dados):
     )
 
     msg = EmailMessage()
-    msg["Subject"] = f"⚡ {titulo} – {u.get('name') or 'motorista'} – {ponto}"
+    ponto_assunto = PONTOS_ASSUNTO.get(str(s.get("location_id")), ponto)
+    msg["Subject"] = f"⚡ {titulo} – {u.get('name') or 'motorista'} – {ponto_assunto}"
     msg["From"] = f"ONN Eletropostos <{GMAIL_USER}>"
     msg["To"] = EMAIL_DESTINO
     msg.set_content(titulo + ":\n" + "\n".join(f"{k}: {v}" for k, v in linhas))
