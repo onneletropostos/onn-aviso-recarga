@@ -16,7 +16,7 @@ from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
 BASE_URL = "https://ocpi.tupinrg.app"
-JANELA_MIN = 30          # busca sessões atualizadas nos últimos X minutos
+JANELA_MIN = 180         # busca sessões atualizadas nos últimos X minutos (folga para atrasos do GitHub)
 MAX_IDS = 300
 STATE_FILE = "state.json"
 PONTOS = {
@@ -52,6 +52,8 @@ def salvar_estado(ids):
 
 
 def enviar_email(s, dados):
+    em_andamento = s.get("status") == "ACTIVE"
+    titulo = "Recarga iniciada" if em_andamento else "Recarga realizada"
     u = dados.get("user_data") or {}
     cupom = dados.get("coupon")
     ponto = PONTOS.get(str(s.get("location_id")), f"Estação {s.get('location_id')}")
@@ -78,8 +80,12 @@ def enviar_email(s, dados):
         ("Cupom", cupom_txt),
         ("Sessão", s.get("id")),
     ]
+    if not em_andamento:
+        valor = (s.get("total_cost") or {}).get("incl_vat")
+        linhas.insert(2, ("Energia", f"{s.get('kwh', 0)} kWh"))
+        linhas.insert(3, ("Valor", f"R$ {valor:.2f}".replace(".", ",") if isinstance(valor, (int, float)) else "—"))
     corpo = (
-        '<h2 style="font-family:Arial">⚡ Recarga iniciada</h2>'
+        f'<h2 style="font-family:Arial">⚡ {titulo}</h2>'
         '<table style="font-family:Arial;font-size:14px;border-collapse:collapse">'
         + "".join(
             f'<tr><td style="padding:4px 12px 4px 0;color:#666">{k}</td>'
@@ -90,10 +96,10 @@ def enviar_email(s, dados):
     )
 
     msg = EmailMessage()
-    msg["Subject"] = f"⚡ Recarga iniciada – {u.get('name') or 'motorista'} – {ponto}"
+    msg["Subject"] = f"⚡ {titulo} – {u.get('name') or 'motorista'} – {ponto}"
     msg["From"] = f"ONN Eletropostos <{GMAIL_USER}>"
     msg["To"] = EMAIL_DESTINO
-    msg.set_content("Recarga iniciada:\n" + "\n".join(f"{k}: {v}" for k, v in linhas))
+    msg.set_content(titulo + ":\n" + "\n".join(f"{k}: {v}" for k, v in linhas))
     msg.add_alternative(corpo, subtype="html")
 
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context()) as smtp:
@@ -124,7 +130,12 @@ def main():
         sys.exit(1)
     print(f"Conexão com a Tupi OK – {len(sessoes)} sessão(ões) na janela.")
 
-    novas = [s for s in sessoes if s.get("status") == "ACTIVE" and str(s.get("id")) not in avisadas]
+    # ACTIVE = carregando agora; COMPLETED com energia = recarga que terminou entre duas verificações
+    novas = [
+        s for s in sessoes
+        if str(s.get("id")) not in avisadas
+        and (s.get("status") == "ACTIVE" or (s.get("status") == "COMPLETED" and (s.get("kwh") or 0) > 0))
+    ]
     for s in novas:
         dados = {}
         try:
