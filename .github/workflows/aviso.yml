@@ -1,0 +1,53 @@
+name: Aviso de recarga ONN
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "normal ou teste (teste manda um e-mail de exemplo)"
+        default: "teste"
+        type: choice
+        options: [teste, normal]
+
+concurrency:
+  group: aviso-recarga
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Recuperar sessões já avisadas
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: Verificar recargas
+        run: python3 aviso.py
+        env:
+          TUPI_TOKEN: ${{ secrets.TUPI_TOKEN }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_USER: onn.suporte@gmail.com
+          EMAIL_DESTINO: onn.suporte@gmail.com
+          MODO: ${{ inputs.modo || 'normal' }}
+
+      - name: Guardar sessões já avisadas
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: state-${{ github.run_id }}
+
+      - name: Manter o agendamento ativo
+        uses: liskin/gh-workflow-keepalive@v1
