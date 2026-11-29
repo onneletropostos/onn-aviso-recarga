@@ -85,7 +85,6 @@ def enviar_email(s, dados):
         ("Sessão", s.get("id")),
     ]
     corpo = (
-        f'<h2 style="font-family:Arial">⚡ {titulo}</h2>'
         '<table style="font-family:Arial;font-size:14px;border-collapse:collapse">'
         + "".join(
             f'<tr><td style="padding:4px 12px 4px 0;color:#666">{k}</td>'
@@ -100,7 +99,7 @@ def enviar_email(s, dados):
     msg["Subject"] = f"⚡ {titulo} – {u.get('name') or 'motorista'} – {ponto_assunto}"
     msg["From"] = f"ONN Eletropostos <{GMAIL_USER}>"
     msg["To"] = EMAIL_DESTINO
-    msg.set_content(titulo + ":\n" + "\n".join(f"{k}: {v}" for k, v in linhas))
+    msg.set_content("\n".join(f"{k}: {v}" for k, v in linhas))
     msg.add_alternative(corpo, subtype="html")
 
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context()) as smtp:
