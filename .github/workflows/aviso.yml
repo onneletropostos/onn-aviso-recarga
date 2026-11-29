@@ -7,9 +7,9 @@ on:
     inputs:
       modo:
         description: "normal ou teste (teste manda um e-mail de exemplo)"
-        default: "teste"
+        default: "normal"
         type: choice
-        options: [teste, normal]
+        options: [normal, teste]
 
 concurrency:
   group: aviso-recarga
