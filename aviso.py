@@ -74,12 +74,19 @@ def enviar_email(s, dados):
     ) or "não cadastrado"
     cupom_txt = f"{cupom.get('name')} ({cupom.get('code')})" if cupom else "—"
 
+    rua = ", ".join(x for x in [u.get("street_name"), u.get("number")] if x)
+    cidade = "/".join(x for x in [u.get("city"), u.get("state")] if x)
+    endereco = " – ".join(x for x in [rua, u.get("district"), cidade] if x)
+    if u.get("zip_code"):
+        endereco = (endereco + f" – CEP {u['zip_code']}") if endereco else f"CEP {u['zip_code']}"
+
     linhas = [
         ("Ponto", ponto),
         ("Início", inicio),
         ("Motorista", u.get("name") or "não informado"),
         ("E-mail", u.get("email") or "—"),
         ("Telefone", u.get("phone") or "—"),
+        ("Endereço", endereco or "—"),
         ("Carro(s)", carros),
         ("Cupom", cupom_txt),
         ("Sessão", s.get("id")),
