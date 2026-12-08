@@ -8,6 +8,7 @@ import os
 import smtplib
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,18 +30,38 @@ PONTOS_ASSUNTO = {
     # "STATION_ID": "Mr Pet",
 }
 
+# E-mails de motoristas que NÃO geram aviso (ex.: recargas do próprio dono).
+# Vem do segredo IGNORAR_EMAILS no GitHub, separados por vírgula.
+IGNORAR_EMAILS = {e.strip().lower() for e in os.environ.get("IGNORAR_EMAILS", "").split(",") if e.strip()}
+
 GMAIL_USER = os.environ.get("GMAIL_USER", "onn.suporte@gmail.com")
 EMAIL_DESTINO = os.environ.get("EMAIL_DESTINO") or GMAIL_USER
 
 
-def tupi_get(url):
+def tupi_get(url, tentativas=3):
     req = urllib.request.Request(url, headers={
         "Authorization": "Token " + os.environ["TUPI_TOKEN"].strip(),
         "Accept": "application/json",
         "User-Agent": "ONN-Eletropostos/1.0",
     })
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+    for i in range(tentativas):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or i == tentativas - 1:  # erro 4xx não adianta repetir
+                raise
+        except Exception:
+            if i == tentativas - 1:
+                raise
+        time.sleep(5)
+
+
+def minutos_desde(iso):
+    if not iso:
+        return 999
+    dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    return (datetime.now(timezone.utc) - dt).total_seconds() / 60
 
 
 def carregar_estado():
@@ -56,7 +77,7 @@ def salvar_estado(ids):
         json.dump(ids[-MAX_IDS:], f)
 
 
-def enviar_email(s, dados):
+def enviar_email(s, dados, numero_dia=None):
     titulo = "Recarga iniciada"
     u = dados.get("user_data") or {}
     cupom = dados.get("coupon")
@@ -83,6 +104,7 @@ def enviar_email(s, dados):
     linhas = [
         ("Ponto", ponto),
         ("Início", inicio),
+        ("Recarga do dia", f"{numero_dia}ª" if numero_dia else "—"),
         ("Motorista", u.get("name") or "não informado"),
         ("E-mail", u.get("email") or "—"),
         ("Telefone", u.get("phone") or "—"),
@@ -109,6 +131,10 @@ def enviar_email(s, dados):
     msg.set_content("\n".join(f"{k}: {v}" for k, v in linhas))
     msg.add_alternative(corpo, subtype="html")
 
+    enviar_msg(msg)
+
+
+def enviar_msg(msg):
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context()) as smtp:
         smtp.login(GMAIL_USER, os.environ["GMAIL_APP_PASSWORD"].replace(" ", ""))
         smtp.send_message(msg)
@@ -117,6 +143,7 @@ def enviar_email(s, dados):
 def main():
     avisadas = carregar_estado()
     salvar_estado(avisadas)  # garante que o arquivo exista para o cache
+
 
     if os.environ.get("MODO") == "teste":
         enviar_email(
@@ -128,30 +155,63 @@ def main():
         )
         print("E-mail de teste enviado.")
 
-    date_from = (datetime.now(timezone.utc) - timedelta(minutes=JANELA_MIN)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    url = f"{BASE_URL}/2.2.1/sessions?limit=100&date_from={urllib.parse.quote(date_from)}"
+    # Busca desde o início do dia (para numerar as recargas do dia) ou a janela, o que for mais antigo
+    tz = ZoneInfo("America/Sao_Paulo")
+    hoje = datetime.now(tz).date()
+    inicio_dia = datetime.combine(hoje, datetime.min.time(), tz).astimezone(timezone.utc)
+    janela = datetime.now(timezone.utc) - timedelta(minutes=JANELA_MIN)
+    date_from = min(inicio_dia, janela).strftime("%Y-%m-%dT%H:%M:%SZ")
+    url = f"{BASE_URL}/2.2.1/sessions?limit=200&date_from={urllib.parse.quote(date_from)}"
     try:
         sessoes = tupi_get(url).get("data") or []
     except urllib.error.HTTPError as e:
-        print(f"ERRO: Tupi respondeu HTTP {e.code} na consulta de sessões.")
-        sys.exit(1)
+        # Falha temporária da Tupi: não derruba a execução, a próxima tenta de novo
+        print(f"Aviso: Tupi respondeu HTTP {e.code} na consulta de sessões. Tenta de novo na próxima.")
+        return
+    except Exception as e:
+        print(f"Aviso: Tupi não respondeu ({type(e).__name__}). Tenta de novo na próxima.")
+        return
     print(f"Conexão com a Tupi OK – {len(sessoes)} sessão(ões) na janela.")
+
+    # Numeração das recargas de hoje (em andamento ou concluídas com energia), por ordem de início
+    def inicio_local(s):
+        return datetime.fromisoformat(s["start_date_time"].replace("Z", "+00:00")).astimezone(tz)
+    do_dia = sorted(
+        (s for s in sessoes
+         if s.get("start_date_time") and inicio_local(s).date() == hoje
+         and (s.get("status") == "ACTIVE" or (s.get("status") == "COMPLETED" and (s.get("kwh") or 0) > 0))),
+        key=inicio_local,
+    )
+    numero = {str(s.get("id")): i + 1 for i, s in enumerate(do_dia)}
 
     # Só recargas em andamento (ACTIVE) que ainda não foram avisadas
     novas = [s for s in sessoes if s.get("status") == "ACTIVE" and str(s.get("id")) not in avisadas]
+    enviados = 0
     for s in novas:
+        sid = str(s.get("id"))
         dados = {}
         try:
             path = "/".join(urllib.parse.quote(str(x)) for x in
                             [s.get("country_code") or "BR", s.get("party_id"), s.get("id")])
             dados = tupi_get(f"{BASE_URL}/extra/v1/sessions/{path}/user-data").get("data") or {}
-        except Exception as e:  # sem dados do motorista, avisa só com a sessão
+        except Exception as e:
             print(f"Aviso: não consegui buscar o motorista ({type(e).__name__}).")
-        enviar_email(s, dados)
-        avisadas.append(str(s.get("id")))
+
+        u = dados.get("user_data") or {}
+        if (u.get("email") or "").strip().lower() in IGNORAR_EMAILS:
+            print("Recarga de e-mail ignorado – sem aviso.")
+        else:
+            try:
+                enviar_email(s, dados, numero.get(sid))
+                enviados += 1
+            except Exception as e:
+                print(f"Aviso: falha ao enviar e-mail ({type(e).__name__}). Tenta de novo na próxima.")
+                continue
+
+        avisadas.append(sid)
         salvar_estado(avisadas)
 
-    print(f"{len(novas)} aviso(s) enviado(s).")
+    print(f"{enviados} aviso(s) enviado(s).")
 
 
 if __name__ == "__main__":
