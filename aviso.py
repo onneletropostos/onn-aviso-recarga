@@ -77,7 +77,7 @@ def salvar_estado(ids):
         json.dump(ids[-MAX_IDS:], f)
 
 
-def enviar_email(s, dados, numero_dia=None):
+def enviar_email(s, dados, numero_dia=None, faturado_dia=None):
     titulo = "Recarga iniciada"
     u = dados.get("user_data") or {}
     cupom = dados.get("coupon")
@@ -105,6 +105,9 @@ def enviar_email(s, dados, numero_dia=None):
         ("Ponto", ponto),
         ("Início", inicio),
         ("Recarga do dia", f"{numero_dia}ª" if numero_dia else "—"),
+        ("Faturado hoje até agora",
+         ("R$ " + f"{faturado_dia:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+         if faturado_dia is not None else "—"),
         ("Motorista", u.get("name") or "não informado"),
         ("E-mail", u.get("email") or "—"),
         ("Telefone", u.get("phone") or "—"),
@@ -183,6 +186,8 @@ def main():
         key=inicio_local,
     )
     numero = {str(s.get("id")): i + 1 for i, s in enumerate(do_dia)}
+    # Soma bruta das recargas de hoje (as em andamento entram com o valor parcial)
+    faturado = sum((s.get("total_cost") or {}).get("incl_vat") or 0 for s in do_dia)
 
     # Só recargas em andamento (ACTIVE) que ainda não foram avisadas
     novas = [s for s in sessoes if s.get("status") == "ACTIVE" and str(s.get("id")) not in avisadas]
@@ -202,7 +207,7 @@ def main():
             print("Recarga de e-mail ignorado – sem aviso.")
         else:
             try:
-                enviar_email(s, dados, numero.get(sid))
+                enviar_email(s, dados, numero.get(sid), faturado)
                 enviados += 1
             except Exception as e:
                 print(f"Aviso: falha ao enviar e-mail ({type(e).__name__}). Tenta de novo na próxima.")
