@@ -105,7 +105,7 @@ def enviar_email(s, dados, numero_dia=None, faturado_dia=None):
         ("Ponto", ponto),
         ("Início", inicio),
         ("Recarga do dia", f"{numero_dia}ª" if numero_dia else "—"),
-        ("Faturado hoje até agora",
+        ("Faturamento do dia até o momento",
          ("R$ " + f"{faturado_dia:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
          if faturado_dia is not None else "—"),
         ("Motorista", u.get("name") or "não informado"),
