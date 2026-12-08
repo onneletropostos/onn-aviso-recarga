@@ -38,6 +38,7 @@ jobs:
         env:
           TUPI_TOKEN: ${{ secrets.TUPI_TOKEN }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          IGNORAR_EMAILS: ${{ secrets.IGNORAR_EMAILS }}
           GMAIL_USER: onn.suporte@gmail.com
           EMAIL_DESTINO: onn.suporte@gmail.com
           MODO: ${{ inputs.modo || 'normal' }}
