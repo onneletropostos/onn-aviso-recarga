@@ -102,19 +102,18 @@ def enviar_email(s, dados, numero_dia=None, faturado_dia=None):
         endereco = (endereco + f" – CEP {u['zip_code']}") if endereco else f"CEP {u['zip_code']}"
 
     linhas = [
-        ("Ponto", ponto),
-        ("Início", inicio),
+        ("Motorista", u.get("name") or "não informado"),
+        ("E-mail", u.get("email") or "—"),
         ("Recarga do dia", f"{numero_dia}ª" if numero_dia else "—"),
         ("Faturamento do dia",
          ("R$ " + f"{faturado_dia:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
          if faturado_dia is not None else "—"),
-        ("Motorista", u.get("name") or "não informado"),
-        ("E-mail", u.get("email") or "—"),
         ("Telefone", u.get("phone") or "—"),
         ("Endereço", endereco or "—"),
         ("Carro(s)", carros),
         ("Cupom", cupom_txt),
-        ("Sessão", s.get("id")),
+        ("Início", inicio),
+        ("Ponto", ponto),
     ]
     corpo = (
         '<table style="font-family:Arial;font-size:14px;border-collapse:collapse">'
@@ -128,7 +127,7 @@ def enviar_email(s, dados, numero_dia=None, faturado_dia=None):
 
     msg = EmailMessage()
     ponto_assunto = PONTOS_ASSUNTO.get(str(s.get("location_id")), ponto)
-    msg["Subject"] = f"⚡ {titulo} – {u.get('name') or 'motorista'} – {ponto_assunto}"
+    msg["Subject"] = f"⚡ Recarga Iniciada – {ponto_assunto}"
     msg["From"] = f"ONN Eletropostos <{GMAIL_USER}>"
     msg["To"] = EMAIL_DESTINO
     msg.set_content("\n".join(f"{k}: {v}" for k, v in linhas))
