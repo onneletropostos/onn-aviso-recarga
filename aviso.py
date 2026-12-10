@@ -101,28 +101,31 @@ def enviar_email(s, dados, numero_dia=None, faturado_dia=None):
     if u.get("zip_code"):
         endereco = (endereco + f" – CEP {u['zip_code']}") if endereco else f"CEP {u['zip_code']}"
 
+    faturamento = (
+        "R$ " + f"{faturado_dia:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        if faturado_dia is not None else None
+    )
+    # Só os valores, sem rótulos; linhas sem informação não aparecem
     linhas = [
-        ("Motorista", u.get("name") or "não informado"),
-        ("E-mail", u.get("email") or "—"),
-        ("Recarga do dia", f"{numero_dia}ª" if numero_dia else "—"),
-        ("Faturamento do dia",
-         ("R$ " + f"{faturado_dia:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
-         if faturado_dia is not None else "—"),
-        ("Telefone", u.get("phone") or "—"),
-        ("Endereço", endereco or "—"),
-        ("Carro(s)", carros),
-        ("Cupom", cupom_txt),
-        ("Início", inicio),
-        ("Ponto", ponto),
+        u.get("name") or "Motorista não informado",
+        u.get("email"),
+        f"{numero_dia}ª recarga do dia" if numero_dia else None,
+        f"Faturamento do dia: {faturamento}" if faturamento else None,
+        u.get("phone"),
+        endereco,
+        carros if u.get("cars") else None,
+        f"Cupom: {cupom_txt}" if cupom else None,
+        inicio if inicio != "—" else None,
+        ponto,
     ]
+    linhas = [str(x) for x in linhas if x]
     corpo = (
-        '<table style="font-family:Arial;font-size:14px;border-collapse:collapse">'
-        + "".join(
-            f'<tr><td style="padding:4px 12px 4px 0;color:#666">{k}</td>'
-            f'<td style="padding:4px 0"><b>{html.escape(str(v))}</b></td></tr>'
-            for k, v in linhas
+        '<div style="font-family:Arial;font-size:14px;line-height:1.7">'
+        + "<br>".join(
+            f"<b>{html.escape(v)}</b>" if i == 0 else html.escape(v)
+            for i, v in enumerate(linhas)
         )
-        + "</table>"
+        + "</div>"
     )
 
     msg = EmailMessage()
@@ -130,7 +133,7 @@ def enviar_email(s, dados, numero_dia=None, faturado_dia=None):
     msg["Subject"] = f"⚡ Recarga Iniciada – {ponto_assunto}"
     msg["From"] = f"ONN Eletropostos <{GMAIL_USER}>"
     msg["To"] = EMAIL_DESTINO
-    msg.set_content("\n".join(f"{k}: {v}" for k, v in linhas))
+    msg.set_content("\n".join(linhas))
     msg.add_alternative(corpo, subtype="html")
 
     enviar_msg(msg)
