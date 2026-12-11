@@ -160,6 +160,7 @@ def main():
             {"user_data": {"name": "Motorista Teste", "email": "teste@exemplo.com",
                            "phone": "+5547999999999",
                            "cars": [{"brand": "BYD", "model": "Dolphin Mini", "capacity": 38}]}},
+            3, 125.40,  # exemplo de nº da recarga e faturamento do dia
         )
         print("E-mail de teste enviado.")
 
