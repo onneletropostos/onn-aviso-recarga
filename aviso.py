@@ -112,10 +112,10 @@ def enviar_email(s, dados, numero_dia=None, faturado_dia=None):
         f"{numero_dia}ª recarga do dia" if numero_dia else None,
         f"Faturamento do dia: {faturamento}" if faturamento else None,
         carros if u.get("cars") else None,
+        inicio if inicio != "—" else None,
         u.get("phone"),
         endereco,
         f"Cupom: {cupom_txt}" if cupom else None,
-        inicio if inicio != "—" else None,
         ponto,
     ]
     linhas = [str(x) for x in linhas if x]
