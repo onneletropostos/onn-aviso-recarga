@@ -111,18 +111,21 @@ def enviar_email(s, dados, numero_dia=None, faturado_dia=None):
         u.get("email"),
         f"{numero_dia}ª recarga do dia" if numero_dia else None,
         f"Faturamento do dia: {faturamento}" if faturamento else None,
+        carros if u.get("cars") else None,
         u.get("phone"),
         endereco,
-        carros if u.get("cars") else None,
         f"Cupom: {cupom_txt}" if cupom else None,
         inicio if inicio != "—" else None,
         ponto,
     ]
     linhas = [str(x) for x in linhas if x]
+    # Barra vertical no fim de cada linha (menos a última) para separar as informações
+    linhas = [v + " |" if i < len(linhas) - 1 else v for i, v in enumerate(linhas)]
     corpo = (
         '<div style="font-family:Arial;font-size:14px;line-height:1.7">'
         + "<br>".join(
-            f"<b>{html.escape(v)}</b>" if i == 0 else html.escape(v)
+            (f"<b>{html.escape(v[:-2])}</b> |" if v.endswith(" |") else f"<b>{html.escape(v)}</b>")
+            if i == 0 else html.escape(v)
             for i, v in enumerate(linhas)
         )
         + "</div>"
