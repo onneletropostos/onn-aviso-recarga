@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 BASE_URL = "https://ocpi.tupinrg.app"
 JANELA_MIN = 60          # busca sessões atualizadas nos últimos X minutos
 MAX_IDS = 300
+DIAS_PAINEL = 7          # dias de histórico no painel do widget
 STATE_FILE = "state.json"
 PONTOS = {
     "1128738895": "Ponto 01 – Vila Nova (Due FitClub)",
@@ -148,6 +149,81 @@ def enviar_msg(msg):
         smtp.send_message(msg)
 
 
+def buscar_sessoes(date_from):
+    """Sessões atualizadas desde date_from, com paginação (até 5 páginas de 200)."""
+    todas = []
+    for pagina in range(5):
+        url = (f"{BASE_URL}/2.2.1/sessions?limit=200&offset={pagina * 200}"
+               f"&date_from={urllib.parse.quote(date_from)}")
+        lote = tupi_get(url).get("data") or []
+        todas += lote
+        if len(lote) < 200:
+            break
+    return todas
+
+
+def gerar_painel(sessoes, tz):
+    """Escreve painel.json para o widget do celular. SÓ NÚMEROS: nada de nome, e-mail ou telefone,
+    porque o arquivo fica público."""
+    hoje = datetime.now(tz).date()
+
+    def inicio_local(s):
+        return datetime.fromisoformat(s["start_date_time"].replace("Z", "+00:00")).astimezone(tz)
+
+    validas = sorted(
+        (s for s in sessoes
+         if s.get("start_date_time")
+         and (s.get("status") == "ACTIVE" or (s.get("status") == "COMPLETED" and (s.get("kwh") or 0) > 0))),
+        key=inicio_local,
+    )
+
+    def valor(s):
+        return round((s.get("total_cost") or {}).get("incl_vat") or 0, 2)
+
+    def kwh(s):
+        return round(s.get("kwh") or 0, 2)
+
+    def iso(s):
+        return inicio_local(s).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    de_hoje = [s for s in validas if inicio_local(s).date() == hoje]
+    ativas = [s for s in validas if s.get("status") == "ACTIVE"]
+    dias = []
+    for i in range(DIAS_PAINEL - 1, -1, -1):
+        d = hoje - timedelta(days=i)
+        do_dia = [s for s in validas if inicio_local(s).date() == d]
+        dias.append({
+            "data": d.isoformat(),
+            "recargas": len(do_dia),
+            "kwh": round(sum(kwh(s) for s in do_dia), 2),
+            "faturamento": round(sum(valor(s) for s in do_dia), 2),
+        })
+
+    painel = {
+        "atualizado": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "ponto": next(iter(PONTOS_ASSUNTO.values()), "ONN"),
+        "agora": {
+            "carregando": len(ativas),
+            "desde": iso(ativas[-1]) if ativas else None,
+            "kwh": round(sum(kwh(s) for s in ativas), 2),
+            "valor": round(sum(valor(s) for s in ativas), 2),
+        },
+        "hoje": {
+            "recargas": len(de_hoje),
+            "kwh": round(sum(kwh(s) for s in de_hoje), 2),
+            "faturamento": round(sum(valor(s) for s in de_hoje), 2),
+            "lista": [
+                {"inicio": iso(s), "kwh": kwh(s), "valor": valor(s), "ativa": s.get("status") == "ACTIVE"}
+                for s in de_hoje
+            ],
+        },
+        "dias": dias,
+    }
+    with open("painel.json", "w", encoding="utf-8") as f:
+        json.dump(painel, f, ensure_ascii=False)
+    print("Painel gerado.")
+
+
 def main():
     avisadas = carregar_estado()
     salvar_estado(avisadas)  # garante que o arquivo exista para o cache
@@ -167,12 +243,12 @@ def main():
     # Busca desde o início do dia (para numerar as recargas do dia) ou a janela, o que for mais antigo
     tz = ZoneInfo("America/Sao_Paulo")
     hoje = datetime.now(tz).date()
-    inicio_dia = datetime.combine(hoje, datetime.min.time(), tz).astimezone(timezone.utc)
+    # 7 dias para trás: o painel do widget mostra a semana
+    inicio_semana = datetime.combine(hoje - timedelta(days=DIAS_PAINEL - 1), datetime.min.time(), tz).astimezone(timezone.utc)
     janela = datetime.now(timezone.utc) - timedelta(minutes=JANELA_MIN)
-    date_from = min(inicio_dia, janela).strftime("%Y-%m-%dT%H:%M:%SZ")
-    url = f"{BASE_URL}/2.2.1/sessions?limit=200&date_from={urllib.parse.quote(date_from)}"
+    date_from = min(inicio_semana, janela).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        sessoes = tupi_get(url).get("data") or []
+        sessoes = buscar_sessoes(date_from)
     except urllib.error.HTTPError as e:
         # Falha temporária da Tupi: não derruba a execução, a próxima tenta de novo
         print(f"Aviso: Tupi respondeu HTTP {e.code} na consulta de sessões. Tenta de novo na próxima.")
@@ -181,6 +257,7 @@ def main():
         print(f"Aviso: Tupi não respondeu ({type(e).__name__}). Tenta de novo na próxima.")
         return
     print(f"Conexão com a Tupi OK – {len(sessoes)} sessão(ões) na janela.")
+    gerar_painel(sessoes, tz)
 
     # Numeração das recargas de hoje (em andamento ou concluídas com energia), por ordem de início
     def inicio_local(s):

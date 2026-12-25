@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 jobs:
@@ -42,6 +42,17 @@ jobs:
           GMAIL_USER: onn.suporte@gmail.com
           EMAIL_DESTINO: onn.suporte@gmail.com
           MODO: ${{ inputs.modo || 'normal' }}
+
+      - name: Publicar painel do widget (branch "dados", só números)
+        if: success() && hashFiles('painel.json') != ''
+        run: |
+          mkdir -p /tmp/pub && cp painel.json /tmp/pub/ && cd /tmp/pub
+          git init -q -b dados
+          git config user.name "onn-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add painel.json
+          git commit -qm "painel"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" dados
 
       - name: Guardar sessões já avisadas
         if: always()
